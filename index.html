@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flip Graph Toy</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;650&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm and precise, a geometry plate you can show in a talk
+   IDEA: two facing plates: the point set, and the flip graph of its triangulations
+   PICTURE: the two live canvases fill the whole screen
+   COLOUR and TYPE: white paper, graphite ink, cobalt accent, vermilion highlight; Inter
+   LAYOUT: thin top bar, two equal panes (stacked on phones), floating tool chips */
+:root{--bg:#ffffff;--panel:#fbfbfc;--ink:#16171c;--muted:#6a6f7b;--grid:#e3e5eb;--rule:#e2e4ea;--edge:#9aa0ad;--accent:#2457f5;--hot:#f0472a;--chip:rgba(255,255,255,.92);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e1014;--panel:#12151a;--ink:#eceef3;--muted:#9097a5;--grid:#1f232b;--rule:#262a33;--edge:#5d6472;--accent:#6f98ff;--hot:#ff7457;--chip:rgba(22,25,31,.92);color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0e1014;--panel:#12151a;--ink:#eceef3;--muted:#9097a5;--grid:#1f232b;--rule:#262a33;--edge:#5d6472;--accent:#6f98ff;--hot:#ff7457;--chip:rgba(22,25,31,.92);color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+.app{display:grid;grid-template-rows:auto minmax(0,1fr);height:100vh;height:100dvh}
+.bar{display:flex;align-items:center;gap:8px 18px;padding:10px 16px;border-bottom:1px solid var(--rule);flex-wrap:wrap}
+.brand{font-size:18px;font-weight:650;letter-spacing:-.01em}
+.stats{color:var(--muted);font-size:14px;font-variant-numeric:tabular-nums;flex:1}
+.stats b{color:var(--ink);font-weight:500}
+.panes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);min-height:0}
+.pane{position:relative;min-height:0;overflow:hidden}
+#leftPane{border-right:1px solid var(--rule)}
+#rightPane{background:var(--panel)}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+.tools{position:absolute;top:12px;left:12px;right:12px;display:flex;gap:6px;z-index:2;flex-wrap:wrap;pointer-events:none}
+.tools>*{pointer-events:auto}
+.tools .sp{flex:1;pointer-events:none}
+.btn{height:38px;min-width:38px;padding:0 11px;border:1px solid var(--rule);background:var(--chip);color:var(--ink);border-radius:10px;font:inherit;font-size:14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.btn:hover{border-color:var(--edge)}
+.btn[aria-pressed=true]{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn:focus-visible,select.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn svg{width:20px;height:20px;display:block}
+select.btn{appearance:none;padding-right:28px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 15px) 16px,calc(100% - 10px) 16px;background-size:5px 5px;background-repeat:no-repeat}
+.hint{position:absolute;left:14px;right:14px;bottom:10px;font-size:13px;color:var(--muted);pointer-events:none;text-wrap:balance}
+.msg{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);pointer-events:none;text-align:center;padding:24px;font-size:16px}
+.toast{position:absolute;left:50%;top:60px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:7px 12px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:3}
+.toast.on{opacity:1}
+@media(max-width:700px){.panes{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr)}#leftPane{border-right:0;border-bottom:1px solid var(--rule)}.hint{display:none}.brand{font-size:16px}}
+@media (prefers-reduced-motion:reduce){.toast{transition:none}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="bar">
+    <div class="brand">Flip graph</div>
+    <div class="stats" id="stats"></div>
+    <button class="btn" id="fsBtn" title="Fullscreen (F)" aria-label="Fullscreen">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg>
+    </button>
+  </header>
+  <main class="panes">
+    <section class="pane" id="leftPane">
+      <canvas id="cvL"></canvas>
+      <div class="tools">
+        <button class="btn" id="linesBtn" aria-pressed="false" title="Lines mode: show every line through two points and snap to them (L)" aria-label="Lines mode">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4.5 15.5l11-11"/><circle cx="4.5" cy="15.5" r="2" fill="currentColor" stroke="none"/><circle cx="15.5" cy="4.5" r="2" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <select class="btn" id="preset" aria-label="Presets">
+          <option value="">Presets…</option>
+          <option value="hex">Convex hexagon</option>
+          <option value="hept">Convex heptagon</option>
+          <option value="pent1">Pentagon + centre</option>
+          <option value="nested">Nested triangles</option>
+          <option value="rand6">Random 6</option>
+          <option value="rand8">Random 8</option>
+        </select>
+        <button class="btn" id="undoBtn" title="Undo (Ctrl+Z)">Undo</button>
+        <button class="btn" id="clearBtn" title="Remove all points">Clear</button>
+      </div>
+      <div class="toast" id="toast"></div>
+      <div class="hint">Click to add · drag to move · right-click or double-click to delete · pin a triangulation, then click an edge to flip it</div>
+    </section>
+    <section class="pane" id="rightPane">
+      <canvas id="cvR"></canvas>
+      <div class="tools">
+        <span class="sp"></span>
+        <button class="btn" id="thumbBtn" aria-pressed="false" title="Draw each triangulation inside its vertex (T)">Pictures</button>
+        <button class="btn" id="layoutBtn" title="Recompute the starting layout (R)">Re-layout</button>
+      </div>
+      <div class="msg" id="msg"></div>
+      <div class="hint">Hover a vertex to see its triangulation · click to pin · drag to move</div>
+    </section>
+  </main>
+</div>
+<script>
+{
+const $ = id => document.getElementById(id);
+const cvL = $('cvL'), cvR = $('cvR');
+const ctxL = cvL.getContext('2d'), ctxR = cvR.getContext('2d');
+const MAXP = 14, CAP = 3000;
+
+let pts = [];            // {id, x, y}; world coords, the unit disk maps to the pane
+let nextId = 1;
+let linesMode = false;
+let thumbMode = 'auto';  // auto | on | off
+const undoStack = [];
+
+// ---------- colours (read from CSS so both themes work) ----------
+const C = {};
+function readColors(){
+  const cs = getComputedStyle(document.documentElement);
+  for (const k of ['bg','panel','ink','muted','grid','rule','edge','accent','hot']) C[k] = cs.getPropertyValue('--' + k).trim();
+}
+readColors();
+const mq = matchMedia('(prefers-color-scheme: dark)');
+mq.addEventListener && mq.addEventListener('change', readColors);
+const themeObs = new MutationObserver(readColors);
+themeObs.observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']});
+
+// ---------- canvas sizing ----------
+function fit(cv){
+  const d = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w*d) || cv.height !== Math.round(h*d)){ cv.width = Math.round(w*d); cv.height = Math.round(h*d); }
+  cv.getContext('2d').setTransform(d,0,0,d,0,0);
+}
+const sizeObs = new ResizeObserver(() => { fit(cvL); fit(cvR); });
+sizeObs.observe(cvL); sizeObs.observe(cvR);
+
+function viewL(){ const w = cvL.clientWidth, h = cvL.clientHeight; return {w, h, s: Math.max(20, Math.min(w, h - 40) * 0.37), cx: w/2, cy: h/2 + 8}; }
+const toScr = (p, v) => ({x: v.cx + p.x*v.s, y: v.cy + p.y*v.s});
+const toWorld = (m, v) => ({x: (m.x - v.cx)/v.s, y: (m.y - v.cy)/v.s});
+
+// ---------- geometry ----------
+const EPS = 1e-9;
+function orientSign(a, b, c){
+  const cr = (b.x-a.x)*(c.y-a.y) - (b.y-a.y)*(c.x-a.x);
+  const sc = (b.x-a.x)**2 + (b.y-a.y)**2 + (c.x-a.x)**2 + (c.y-a.y)**2 + (c.x-b.x)**2 + (c.y-b.y)**2;
+  if (Math.abs(cr) <= EPS*sc) return 0;
+  return cr > 0 ? 1 : -1;
+}
+function between(a, b, k){ // k (collinear with a,b) strictly inside segment ab
+  return (k.x-a.x)*(b.x-a.x) + (k.y-a.y)*(b.y-a.y) > 0 && (k.x-b.x)*(a.x-b.x) + (k.y-b.y)*(a.y-b.y) > 0;
+}
+function signature(P){ // order type (chirotope) + point identities
+  let s = P.map(p => p.id).join(',') + '|';
+  const n = P.length;
+  for (let i=0;i<n;i++) for (let j=i+1;j<n;j++) for (let k=j+1;k<n;k++) s += 'n0p'[orientSign(P[i],P[j],P[k]) + 1];
+  return s;
+}
+
+// ---------- enumerate all triangulations by flipping ----------
+function enumerate(P, cap){
+  const n = P.length, O = new Int8Array(n*n*n);
+  const o = (i,j,k) => O[(i*n+j)*n+k];
+  for (let i=0;i<n;i++) for (let j=i+1;j<n;j++) for (let k=j+1;k<n;k++){
+    const s = orientSign(P[i],P[j],P[k]);
+    O[(i*n+j)*n+k] = O[(j*n+k)*n+i] = O[(k*n+i)*n+j] = s;
+    O[(j*n+i)*n+k] = O[(i*n+k)*n+j] = O[(k*n+j)*n+i] = -s;
+  }
+  // segments that pass through no other point
+  const segId = new Int32Array(n*n).fill(-1), segs = [];
+  for (let i=0;i<n;i++) for (let j=i+1;j<n;j++){
+    let ok = true;
+    for (let k=0;k<n && ok;k++) if (k!==i && k!==j && o(i,j,k)===0 && between(P[i],P[j],P[k])) ok = false;
+    if (ok){ segId[i*n+j] = segId[j*n+i] = segs.length; segs.push([i,j]); }
+  }
+  const M = segs.length, W = Math.max(1, Math.ceil(M/32));
+  const cross = new Uint8Array(M*M);
+  for (let a=0;a<M;a++) for (let b=a+1;b<M;b++){
+    const [i,j] = segs[a], [k,l] = segs[b];
+    if (i===k || i===l || j===k || j===l) continue;
+    if (o(i,j,k)*o(i,j,l) < 0 && o(k,l,i)*o(k,l,j) < 0) cross[a*M+b] = cross[b*M+a] = 1;
+  }
+  // empty, non-degenerate triangles
+  const E = new Uint8Array(n*n*n);
+  for (let i=0;i<n;i++) for (let j=i+1;j<n;j++) for (let k=j+1;k<n;k++){
+    const s = o(i,j,k); if (!s) continue;
+    let empty = true;
+    for (let m=0;m<n && empty;m++){
+      if (m===i || m===j || m===k) continue;
+      if (o(i,j,m)===s && o(j,k,m)===s && o(k,i,m)===s) empty = false;
+    }
+    if (empty) for (const [a,b,c] of [[i,j,k],[j,k,i],[k,i,j],[j,i,k],[i,k,j],[k,j,i]]) E[(a*n+b)*n+c] = 1;
+  }
+  // a first triangulation: greedy by length
+  const order = segs.map((s,i) => i).sort((a,b) => {
+    const la = (P[segs[a][0]].x-P[segs[a][1]].x)**2 + (P[segs[a][0]].y-P[segs[a][1]].y)**2;
+    const lb = (P[segs[b][0]].x-P[segs[b][1]].x)**2 + (P[segs[b][0]].y-P[segs[b][1]].y)**2;
+    return la - lb;
+  });
+  const first = new Uint32Array(W), chosen = [];
+  for (const s of order) if (chosen.every(t => !cross[s*M+t])){ chosen.push(s); first[s>>5] |= 1 << (s & 31); }
+  // breadth-first search over flips
+  const keyOf = b => Array.prototype.join.call(b, ',');
+  const map = new Map([[keyOf(first), 0]]), list = [{bits:first}], links = [];
+  const adj = new Uint8Array(n*n);
+  let capped = false;
+  for (let q=0; q<list.length; q++){
+    const bits = list[q].bits, edges = [];
+    adj.fill(0);
+    for (let s=0;s<M;s++) if (bits[s>>5] & (1 << (s & 31))){ edges.push(s); const [i,j] = segs[s]; adj[i*n+j] = adj[j*n+i] = 1; }
+    const flips = [];
+    for (const s of edges){
+      const [a,b] = segs[s]; let c = -1, d = -1;
+      for (let m=0;m<n;m++) if (adj[a*n+m] && adj[b*n+m] && E[(a*n+b)*n+m]){ const t = o(a,b,m); if (t>0) c = m; else if (t<0) d = m; }
+      if (c<0 || d<0 || o(c,d,a)*o(c,d,b) >= 0) continue;
+      const f = segId[c*n+d]; if (f<0) continue;
+      const nb = bits.slice(); nb[s>>5] &= ~(1 << (s & 31)); nb[f>>5] |= 1 << (f & 31);
+      const k = keyOf(nb); let idx = map.get(k);
+      if (idx === undefined){
+        if (list.length >= cap){ capped = true; break; }
+        idx = list.length; map.set(k, idx); list.push({bits:nb});
+      }
+      flips.push({rm:s, add:f, to:idx});
+      if (q < idx) links.push([q, idx]);
+    }
+    if (capped) break;
+    list[q].edges = edges; list[q].flips = flips;
+  }
+  return {segs, list, links, capped};
+}
+
+// ---------- the flip graph, kept in sync with the point set ----------
+let nodes = new Map(), arr = [], links = [], forced = [];
+let capped = false, lastSig = '';
+let selectedKey = null, hoverKey = null, flipHoverTo = null;
+const PH = {L:40, ks:0.045, Q:900, grav:0.0025, damp:0.88, vmax:1.8, dt:0.5};
+const ek = (a,b) => a<b ? a*100000+b : b*100000+a;
+
+function rebuild(){
+  const P = pts;
+  lastSig = signature(P);
+  const res = enumerate(P, CAP);
+  capped = res.capped;
+  if (capped){ nodes = new Map(); arr = []; links = []; forced = []; selectedKey = hoverKey = null; updateUI(); return; }
+  const idsOf = s => { const [i,j] = res.segs[s]; return [P[i].id, P[j].id]; };
+  const keys = res.list.map(nd => nd.edges.map(s => ek(...idsOf(s))).sort((a,b) => a-b).join('.'));
+  const now = performance.now(), next = new Map(), spawned = [];
+  res.list.forEach((nd, i) => {
+    let node = nodes.get(keys[i]);
+    if (!node){ node = {key:keys[i], x:NaN, y:NaN, vx:0, vy:0, born:now}; spawned.push(node); }
+    node.edges = nd.edges.map(idsOf);
+    node.flips = nd.flips.map(f => ({rm:idsOf(f.rm), add:idsOf(f.add), to:keys[f.to]}));
+    node.nb = [];
+    next.set(keys[i], node);
+  });
+  nodes = next; arr = [...next.values()];
+  links = res.links.map(([a,b]) => { const A = next.get(keys[a]), B = next.get(keys[b]); A.nb.push(B); B.nb.push(A); return [A,B]; });
+  // edges every triangulation shares (hull and forced edges)
+  const cnt = new Map();
+  for (const nd of arr) for (const [a,b] of nd.edges){ const k = ek(a,b); cnt.set(k, (cnt.get(k)||0) + 1); }
+  forced = []; for (const [k,c] of cnt) if (c === arr.length) forced.push([Math.floor(k/100000), k%100000]);
+  placeNew(spawned);
+  if (selectedKey && !nodes.has(selectedKey)) selectedKey = null;
+  if (hoverKey && !nodes.has(hoverKey)) hoverKey = null;
+  updateUI();
+}
+
+function placeNew(spawned){
+  if (!spawned.length) return;
+  if (spawned.length === arr.length){ spectral(); return; }
+  let pending = spawned;
+  for (let pass=0; pending.length && pass<60; pass++){
+    const rest = [];
+    for (const nd of pending){
+      let sx=0, sy=0, c=0;
+      for (const m of nd.nb) if (Number.isFinite(m.x)){ sx += m.x; sy += m.y; c++; }
+      if (!c){ rest.push(nd); continue; }
+      const a = Math.random()*Math.PI*2, r = PH.L*(0.25 + 0.25*Math.random());
+      nd.x = sx/c + r*Math.cos(a); nd.y = sy/c + r*Math.sin(a);
+    }
+    if (rest.length === pending.length) break;
+    pending = rest;
+  }
+  for (const nd of pending){ nd.x = (Math.random()-.5)*PH.L*4; nd.y = (Math.random()-.5)*PH.L*4; }
+}
+
+// starting layout from the two slowest non-trivial modes of a lazy random walk
+function spectral(){
+  const N = arr.length;
+  arr.forEach((nd,i) => nd.i = i);
+  const deg = arr.map(nd => Math.max(1, nd.nb.length)), D = deg.reduce((a,b)=>a+b, 0);
+  const dot = (u,v) => { let s=0; for (let i=0;i<N;i++) s += u[i]*v[i]*deg[i]; return s; };
+  const clean = (u, others) => {
+    const m = dot(u, new Array(N).fill(1))/D; for (let i=0;i<N;i++) u[i] -= m;
+    for (const w of others){ const p = dot(u,w)/(dot(w,w)||1); for (let i=0;i<N;i++) u[i] -= p*w[i]; }
+    const nrm = Math.sqrt(dot(u,u)) || 1; for (let i=0;i<N;i++) u[i] /= nrm;
+  };
+  const vecs = [];
+  for (let v=0; v<2; v++){
+    let u = arr.map(() => Math.random()-.5); clean(u, vecs);
+    for (let it=0; it<200; it++){
+      const w = new Array(N);
+      for (let i=0;i<N;i++){ let s=0; for (const m of arr[i].nb) s += u[m.i]; w[i] = 0.5*u[i] + 0.5*s/deg[i]; }
+      clean(w, vecs); u = w;
+    }
+    vecs.push(u);
+  }
+  const R = PH.L*Math.sqrt(N)*0.9;
+  let mx = 1e-9; for (let i=0;i<N;i++) mx = Math.max(mx, Math.abs(vecs[0][i]), Math.abs(vecs[1][i]));
+  arr.forEach((nd,i) => { nd.x = vecs[0][i]/mx*R + (Math.random()-.5)*PH.L*0.3; nd.y = vecs[1][i]/mx*R + (Math.random()-.5)*PH.L*0.3; nd.vx = nd.vy = 0; });
+  camInit = false;
+}
+
+// ---------- physics: springs on flips, inverse-square repulsion, mild gravity, damping ----------
+function step(){
+  const N = arr.length; if (!N) return;
+  for (const n of arr){ n.fx = 0; n.fy = 0; }
+  const Q = PH.Q;
+  if (N <= 700){
+    for (let i=0;i<N;i++){ const a = arr[i];
+      for (let j=i+1;j<N;j++){ const b = arr[j];
+        let dx = b.x-a.x, dy = b.y-a.y, d2 = dx*dx+dy*dy;
+        if (d2 < 1e-6){ dx = Math.random()-.5; dy = Math.random()-.5; d2 = dx*dx+dy*dy; }
+        const d = Math.sqrt(d2), f = Q/Math.max(d2, 36)/d;
+        a.fx -= dx*f; a.fy -= dy*f; b.fx += dx*f; b.fy += dy*f;
+      }
+    }
+  } else barnesHut(Q, 0.7);
+  for (const [a,b] of links){
+    const dx = b.x-a.x, dy = b.y-a.y, d = Math.sqrt(dx*dx+dy*dy) || 0.01, f = PH.ks*(d-PH.L)/d;
+    a.fx += dx*f; a.fy += dy*f; b.fx -= dx*f; b.fy -= dy*f;
+  }
+  for (const n of arr){
+    if (n === dragNode) { n.vx = n.vy = 0; continue; }
+    n.vx = (n.vx + (n.fx - PH.grav*n.x)*PH.dt)*PH.damp;
+    n.vy = (n.vy + (n.fy - PH.grav*n.y)*PH.dt)*PH.damp;
+    const sp = Math.hypot(n.vx, n.vy); if (sp > PH.vmax){ n.vx *= PH.vmax/sp; n.vy *= PH.vmax/sp; }
+    n.x += n.vx; n.y += n.vy;
+  }
+}
+function barnesHut(Q, theta){
+  let x0=Infinity, y0=Infinity, x1=-Infinity, y1=-Infinity;
+  for (const n of arr){ if (n.x<x0) x0=n.x; if (n.y<y0) y0=n.y; if (n.x>x1) x1=n.x; if (n.y>y1) y1=n.y; }
+  const mk = (x,y,s) => ({x,y,s,m:0,cx:0,cy:0,b:null,k:null});
+  // root cell snapped to a power-of-two grid, so cells don't shift from frame to frame (no shimmer)
+  const half = 2**Math.ceil(Math.log2(Math.max(x1-x0, y1-y0) + 1));
+  const root = mk(Math.floor(x0/half)*half, Math.floor(y0/half)*half, 2*half);
+  const child = (c,n,d) => { const h = c.s/2, qx = n.x >= c.x+h ? 1 : 0, qy = n.y >= c.y+h ? 1 : 0, q = qx + 2*qy;
+    if (!c.k[q]) c.k[q] = mk(c.x+qx*h, c.y+qy*h, h); ins(c.k[q], n, d+1); };
+  const ins = (c,n,d) => {
+    if (c.k){ child(c,n,d); return; }
+    if (!c.b){ c.b = [n]; return; }
+    if (d > 30){ c.b.push(n); return; }
+    const old = c.b; c.b = null; c.k = [null,null,null,null];
+    for (const o of old) child(c,o,d); child(c,n,d);
+  };
+  for (const n of arr) ins(root, n, 0);
+  const mass = c => {
+    if (c.b){ for (const n of c.b){ c.cx += n.x; c.cy += n.y; } c.m = c.b.length; }
+    else for (const k of c.k) if (k){ mass(k); c.cx += k.cx*k.m; c.cy += k.cy*k.m; c.m += k.m; }
+    if (c.b){ c.cx /= c.m; c.cy /= c.m; } else { c.cx /= c.m; c.cy /= c.m; }
+  };
+  mass(root);
+  const t2 = theta*theta;
+  const push = (n, x, y, m) => { const dx = x-n.x, dy = y-n.y, d2 = dx*dx+dy*dy; if (d2 < 1e-9) return;
+    const f = Q*m/Math.max(d2,36)/Math.sqrt(d2); n.fx -= dx*f; n.fy -= dy*f; };
+  const walk = (c, n) => {
+    if (c.b){ for (const o of c.b) if (o !== n) push(n, o.x, o.y, 1); return; }
+    const dx = c.cx-n.x, dy = c.cy-n.y;
+    if (c.s*c.s < t2*(dx*dx+dy*dy)) push(n, c.cx, c.cy, c.m);
+    else for (const k of c.k) if (k) walk(k, n);
+  };
+  for (const n of arr) walk(root, n);
+}
+
+// ---------- right-pane camera ----------
+const cam = {x:0, y:0, s:1};
+let camInit = false;
+function thumbsOn(){
+  if (thumbMode === 'off') return false;
+  if (thumbMode === 'on') return true;
+  return arr.length <= 120 && PH.L*cam.s*0.42 >= 11;
+}
+function thumbR(){ return Math.max(6, Math.min(34, PH.L*cam.s*0.44)); }
+function updateCam(){
+  const w = cvR.clientWidth, h = cvR.clientHeight;
+  if (!arr.length || w < 40 || h < 120) return;
+  let x0=Infinity, y0=Infinity, x1=-Infinity, y1=-Infinity;
+  for (const n of arr){ if (n.x<x0) x0=n.x; if (n.y<y0) y0=n.y; if (n.x>x1) x1=n.x; if (n.y>y1) y1=n.y; }
+  const pad = thumbsOn() ? thumbR() + 18 : 30, top = 56, bot = 34;
+  const ts = Math.min(3, (w - 2*pad)/Math.max(x1-x0, 1), (h - top - bot - 2*pad)/Math.max(y1-y0, 1));
+  const tx = (x0+x1)/2, ty = (y0+y1)/2 - (top - bot)/2/Math.max(ts, 1e-6);
+  if (!camInit){ cam.s = ts; cam.x = tx; cam.y = ty; camInit = true; return; }
+  if (dragNode) return;
+  const k = 0.06;
+  cam.s += (ts - cam.s)*k; cam.x += (tx - cam.x)*k; cam.y += (ty - cam.y)*k;
+}
+const rScr = n => ({x: cvR.clientWidth/2 + (n.x - cam.x)*cam.s, y: cvR.clientHeight/2 + (n.y - cam.y)*cam.s});
+const rWorld = m => ({x: (m.x - cvR.clientWidth/2)/cam.s + cam.x, y: (m.y - cvR.clientHeight/2)/cam.s + cam.y});
+
+// ---------- drawing ----------
+function drawL(){
+  const v = viewL(), c = ctxL;
+  c.fillStyle = C.bg; c.fillRect(0, 0, v.w, v.h);
+  // dot grid
+  c.fillStyle = C.grid;
+  const g = v.s/5, ox = ((v.cx % g) + g) % g, oy = ((v.cy % g) + g) % g;
+  if (g >= 4) for (let x = ox; x < v.w; x += g) for (let y = oy; y < v.h; y += g) c.fillRect(x-1, y-1, 2, 2);
+  const byId = new Map(pts.map(p => [p.id, p]));
+  const S = pts.map(p => toScr(p, v));
+  const sById = id => toScr(byId.get(id), v);
+  // lines mode
+  if (linesMode){
+    const n = pts.length, ext = v.w + v.h;
+    c.lineWidth = 1;
+    for (let i=0;i<n;i++) for (let j=i+1;j<n;j++){
+      let dup = false;
+      for (let k=0;k<j && !dup;k++) if (k!==i && orientSign(pts[i],pts[j],pts[k])===0) dup = true;
+      if (dup) continue;
+      const a = S[i], b = S[j], dx = b.x-a.x, dy = b.y-a.y, L = Math.hypot(dx,dy) || 1;
+      const snapped = snapLines.some(l => (l[0]===pts[i] && l[1]===pts[j]) || orientSign(l[0],l[1],pts[i])===0 && orientSign(l[0],l[1],pts[j])===0);
+      c.strokeStyle = snapped ? C.accent : C.ink; c.globalAlpha = snapped ? 0.75 : 0.13;
+      c.beginPath(); c.moveTo(a.x - dx/L*ext, a.y - dy/L*ext); c.lineTo(a.x + dx/L*ext, a.y + dy/L*ext); c.stroke();
+    }
+    c.globalAlpha = 1;
+  }
+  // a triangulation, or the edges all triangulations share
+  const shown = nodes.get(hoverKey) || nodes.get(selectedKey);
+  c.lineCap = 'round';
+  if (shown){
+    c.strokeStyle = C.accent; c.lineWidth = 2.2;
+    c.beginPath(); for (const [a,b] of shown.edges){ const A = sById(a), B = sById(b); c.moveTo(A.x,A.y); c.lineTo(B.x,B.y); } c.stroke();
+    if (hoverFlipL && shown.key === selectedKey){
+      const A = sById(hoverFlipL.rm[0]), B = sById(hoverFlipL.rm[1]), P = sById(hoverFlipL.add[0]), Q2 = sById(hoverFlipL.add[1]);
+      c.strokeStyle = C.hot; c.lineWidth = 3.2; c.beginPath(); c.moveTo(A.x,A.y); c.lineTo(B.x,B.y); c.stroke();
+      c.setLineDash([6,5]); c.lineWidth = 2; c.beginPath(); c.moveTo(P.x,P.y); c.lineTo(Q2.x,Q2.y); c.stroke(); c.setLineDash([]);
+    }
+  } else if (!capped){
+    c.strokeStyle = C.edge; c.lineWidth = 1.5;
+    c.beginPath(); for (const [a,b] of forced){ const A = sById(a), B = sById(b); c.moveTo(A.x,A.y); c.lineTo(B.x,B.y); } c.stroke();
+  }
+  // points
+  for (let i=0;i<pts.length;i++){
+    const p = pts[i], s = S[i], hot = drag && drag.p === p, hov = hoverPt === p;
+    c.beginPath(); c.arc(s.x, s.y, hot || hov ? 8 : 6, 0, Math.PI*2);
+    c.fillStyle = hot ? C.accent : C.ink; c.fill();
+    c.lineWidth = 2.5; c.strokeStyle = C.bg; c.stroke();
+  }
+}
+
+function drawThumb(c, nd, x, y, r, P, box){
+  c.save();
+  c.beginPath(); c.arc(x, y, r, 0, Math.PI*2); c.fillStyle = C.bg; c.fill();
+  c.lineWidth = 1; c.strokeStyle = C.rule; c.stroke();
+  const k = r*0.78/box.r;
+  c.strokeStyle = C.ink; c.lineWidth = r > 20 ? 1.1 : 0.8; c.lineJoin = 'round';
+  c.beginPath();
+  for (const [a,b] of nd.edges){ const A = P.get(a), B = P.get(b);
+    c.moveTo(x + (A.x-box.x)*k, y + (A.y-box.y)*k); c.lineTo(x + (B.x-box.x)*k, y + (B.y-box.y)*k); }
+  c.stroke();
+  c.restore();
+}
+
+function drawR(t){
+  const c = ctxR, w = cvR.clientWidth, h = cvR.clientHeight;
+  c.fillStyle = C.panel; c.fillRect(0, 0, w, h);
+  if (!arr.length) return;
+  const N = arr.length, sel = nodes.get(selectedKey), thumbs = thumbsOn(), R = thumbR();
+  const pos = new Map(); for (const n of arr) pos.set(n, rScr(n));
+  const fade = n => Math.max(0, Math.min(1, (t - n.born)/450));
+  // edges
+  c.lineWidth = N > 600 ? 0.6 : N > 150 ? 0.9 : 1.3;
+  c.strokeStyle = C.edge; c.globalAlpha = N > 600 ? 0.45 : 0.8;
+  c.beginPath();
+  for (const [a,b] of links){ const A = pos.get(a), B = pos.get(b); c.moveTo(A.x,A.y); c.lineTo(B.x,B.y); }
+  c.stroke(); c.globalAlpha = 1;
+  if (sel){
+    c.strokeStyle = C.accent; c.lineWidth = 2.4; c.beginPath();
+    for (const m of sel.nb){ const A = pos.get(sel), B = pos.get(m); c.moveTo(A.x,A.y); c.lineTo(B.x,B.y); }
+    c.stroke();
+  }
+  // nodes
+  if (thumbs){
+    const P = new Map(pts.map(p => [p.id, p]));
+    let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+    for (const p of pts){ x0=Math.min(x0,p.x); y0=Math.min(y0,p.y); x1=Math.max(x1,p.x); y1=Math.max(y1,p.y); }
+    const box = {x:(x0+x1)/2, y:(y0+y1)/2, r: Math.max(1e-6, Math.hypot(x1-x0, y1-y0)/2)};
+    for (const n of arr){ const p = pos.get(n), f = fade(n); c.globalAlpha = f; drawThumb(c, n, p.x, p.y, R*(0.6 + 0.4*f), P, box); }
+    c.globalAlpha = 1;
+  } else {
+    const r = N > 1500 ? 2 : N > 600 ? 2.6 : N > 150 ? 3.4 : 5;
+    c.fillStyle = C.ink;
+    for (const n of arr){ const p = pos.get(n), f = fade(n); c.globalAlpha = f; c.beginPath(); c.arc(p.x, p.y, r*(0.5+0.5*f), 0, Math.PI*2); c.fill(); }
+    c.globalAlpha = 1;
+  }
+  const rr = thumbs ? R + 3 : 8;
+  const ring = (n, col, lw) => { if (!n) return; const p = pos.get(n); c.beginPath(); c.arc(p.x, p.y, rr, 0, Math.PI*2); c.strokeStyle = col; c.lineWidth = lw; c.stroke(); };
+  if (sel) for (const m of sel.nb) ring(m, C.accent, 1.2);
+  ring(sel, C.accent, 3);
+  ring(nodes.get(hoverKey), C.hot, 2.5);
+  ring(nodes.get(flipHoverTo), C.hot, 3);
+}
+
+// ---------- UI text ----------
+function updateUI(){
+  const n = pts.length;
+  $('stats').innerHTML = `<b>${n}</b> point${n===1?'':'s'} · ` + (capped ? `more than <b>${CAP}</b> triangulations` :
+    `<b>${arr.length}</b> triangulation${arr.length===1?'':'s'} · <b>${links.length}</b> flip${links.length===1?'':'s'}`);
+  const msg = $('msg');
+  msg.textContent = n === 0 ? 'Click on the left to place points.' :
+    capped ? `This point set has more than ${CAP} triangulations. Remove a point or two.` :
+    n < 3 ? 'Add a few more points.' : '';
+  $('linesBtn').setAttribute('aria-pressed', linesMode);
+  $('thumbBtn').setAttribute('aria-pressed', thumbsOn());
+  save();
+}
+let toastT = 0;
+function toast(s){ const el = $('toast'); el.textContent = s; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 1600); }
+
+function save(){ try { localStorage.setItem('flipgraph.v1', JSON.stringify({pts, nextId, linesMode, thumbMode})); } catch(e){} }
+function load(){
+  try { const d = JSON.parse(localStorage.getItem('flipgraph.v1') || 'null');
+    if (d && Array.isArray(d.pts)){ pts = d.pts.filter(p => Number.isFinite(p.x) && Number.isFinite(p.y)).slice(0, MAXP); nextId = d.nextId || pts.length+1; linesMode = !!d.linesMode; thumbMode = d.thumbMode || 'auto'; return true; }
+  } catch(e){}
+  return false;
+}
+function pushUndo(){ undoStack.push(JSON.stringify(pts)); if (undoStack.length > 200) undoStack.shift(); }
+function undo(){ if (!undoStack.length) return; pts = JSON.parse(undoStack.pop()); rebuild(); }
+
+// ---------- presets ----------
+function preset(name){
+  const P = [];
+  const ring = (k, r, rot) => { for (let i=0;i<k;i++){ const a = rot + i*2*Math.PI/k; P.push([r*Math.cos(a), r*Math.sin(a)]); } };
+  if (name === 'hex') ring(6, 1, -Math.PI/2);
+  if (name === 'hept') ring(7, 1, -Math.PI/2);
+  if (name === 'pent1'){ ring(5, 1, -Math.PI/2); P.push([0.04, 0.07]); }
+  if (name === 'nested'){ ring(3, 1, -Math.PI/2); ring(3, 0.38, Math.PI/2 + 0.25); }
+  if (name.startsWith('rand')){
+    const k = +name.slice(4);
+    while (P.length < k){ const a = Math.random()*2*Math.PI, r = Math.sqrt(Math.random()); const q = [r*Math.cos(a)*1.05, r*Math.sin(a)*0.95];
+      if (P.every(p => Math.hypot(p[0]-q[0], p[1]-q[1]) > 0.28)) P.push(q); }
+  }
+  if (!P.length) return;
+  pushUndo();
+  pts = P.map(([x,y]) => ({id: nextId++, x, y}));
+  selectedKey = null; rebuild();
+}
+
+// ---------- left pane interaction ----------
+let drag = null, hoverPt = null, hoverFlipL = null, snapLines = [], lastTap = null;
+const mpos = (e, cv) => { const r = cv.getBoundingClientRect(); return {x: e.clientX - r.left, y: e.clientY - r.top}; };
+function pickPoint(m, v, rad){
+  let best = null, bd = rad;
+  for (const p of pts){ const s = toScr(p, v), d = Math.hypot(s.x-m.x, s.y-m.y); if (d < bd){ bd = d; best = p; } }
+  return best;
+}
+function segDist(m, a, b){
+  const dx = b.x-a.x, dy = b.y-a.y, L2 = dx*dx+dy*dy || 1;
+  const t = Math.max(0, Math.min(1, ((m.x-a.x)*dx + (m.y-a.y)*dy)/L2));
+  return Math.hypot(a.x + t*dx - m.x, a.y + t*dy - m.y);
+}
+function pickFlip(m, v){
+  const sel = nodes.get(selectedKey); if (!sel) return null;
+  const byId = new Map(pts.map(p => [p.id, p]));
+  let best = null, bd = 8;
+  for (const f of sel.flips){ const d = segDist(m, toScr(byId.get(f.rm[0]), v), toScr(byId.get(f.rm[1]), v)); if (d < bd){ bd = d; best = f; } }
+  return best;
+}
+function snap(w, self, v){
+  snapLines = [];
+  if (!linesMode) return w;
+  const thr = 9/v.s, others = pts.filter(p => p !== self), cands = [];
+  for (let i=0;i<others.length;i++) for (let j=i+1;j<others.length;j++){
+    const a = others[i], b = others[j], dx = b.x-a.x, dy = b.y-a.y, L = Math.hypot(dx,dy);
+    if (L < 1e-12) continue;
+    const d = Math.abs((w.x-a.x)*dy - (w.y-a.y)*dx)/L;
+    if (d < thr) cands.push({a, b, d});
+  }
+  cands.sort((p,q) => p.d - q.d);
+  let best = null;
+  const K = Math.min(cands.length, 10);
+  for (let i=0;i<K;i++) for (let j=i+1;j<K;j++){
+    const p = cands[i], q = cands[j];
+    const r1x = p.b.x-p.a.x, r1y = p.b.y-p.a.y, r2x = q.b.x-q.a.x, r2y = q.b.y-q.a.y;
+    const den = r1x*r2y - r1y*r2x;
+    if (Math.abs(den) < 1e-9*Math.hypot(r1x,r1y)*Math.hypot(r2x,r2y)) continue;
+    const t = ((q.a.x-p.a.x)*r2y - (q.a.y-p.a.y)*r2x)/den;
+    const X = {x: p.a.x + t*r1x, y: p.a.y + t*r1y}, d = Math.hypot(X.x-w.x, X.y-w.y);
+    if (d < thr*1.4 && (!best || d < best.d)) best = {x:X.x, y:X.y, d, lines:[[p.a,p.b],[q.a,q.b]]};
+  }
+  if (best){ snapLines = best.lines; return {x:best.x, y:best.y}; }
+  if (cands.length){
+    const {a, b} = cands[0], dx = b.x-a.x, dy = b.y-a.y, t = ((w.x-a.x)*dx + (w.y-a.y)*dy)/(dx*dx+dy*dy);
+    snapLines = [[a,b]]; return {x: a.x + t*dx, y: a.y + t*dy};
+  }
+  return w;
+}
+const tooClose = (w, self, v) => pts.some(p => p !== self && Math.hypot(p.x-w.x, p.y-w.y)*v.s < 7);
+function deletePoint(p){ pushUndo(); pts = pts.filter(q => q !== p); hoverPt = null; rebuild(); }
+
+cvL.addEventListener('contextmenu', e => e.preventDefault());
+cvL.addEventListener('pointerdown', e => {
+  const v = viewL(), m = mpos(e, cvL), rad = e.pointerType === 'touch' ? 20 : 12;
+  const p = pickPoint(m, v, rad);
+  if (e.button === 2){ if (p) deletePoint(p); return; }
+  if (e.button !== 0) return;
+  const now = performance.now();
+  if (p){
+    if (lastTap && lastTap.p === p && now - lastTap.t < 380){ lastTap = null; deletePoint(p); return; }
+    lastTap = {p, t: now};
+    pushUndo();
+    const s = toScr(p, v);
+    drag = {p, moved: false, ox: m.x - s.x, oy: m.y - s.y, sx: m.x, sy: m.y};
+    cvL.setPointerCapture(e.pointerId); return;
+  }
+  const f = pickFlip(m, v);
+  if (f){ selectedKey = f.to; hoverFlipL = null; flipHoverTo = null; return; }
+  if (pts.length >= MAXP){ toast(`Up to ${MAXP} points`); return; }
+  const w = snap(toWorld(m, v), null, v);
+  if (tooClose(w, null, v)) return;
+  pushUndo();
+  const np = {id: nextId++, x: w.x, y: w.y};
+  pts.push(np); rebuild();
+  drag = {p: np, moved: true, ox: 0, oy: 0, sx: m.x, sy: m.y};
+  lastTap = null;
+  cvL.setPointerCapture(e.pointerId);
+});
+cvL.addEventListener('pointermove', e => {
+  const v = viewL(), m = mpos(e, cvL);
+  if (drag){
+    if (Math.hypot(m.x - drag.sx, m.y - drag.sy) > 3) drag.moved = true;
+    if (!drag.moved) return;
+    const w = snap(toWorld({x: m.x - drag.ox, y: m.y - drag.oy}, v), drag.p, v);
+    if (!tooClose(w, drag.p, v)){ drag.p.x = w.x; drag.p.y = w.y; }
+    if (signature(pts) !== lastSig) rebuild();
+    return;
+  }
+  hoverPt = pickPoint(m, v, 12);
+  hoverFlipL = hoverPt ? null : pickFlip(m, v);
+  flipHoverTo = hoverFlipL ? hoverFlipL.to : null;
+  cvL.style.cursor = hoverPt ? 'grab' : hoverFlipL ? 'pointer' : 'crosshair';
+});
+const endDrag = () => {
+  if (!drag) return;
+  if (!drag.moved) undoStack.pop(); else { lastTap = null; save(); }
+  drag = null; snapLines = [];
+};
+cvL.addEventListener('pointerup', endDrag);
+cvL.addEventListener('pointercancel', endDrag);
+cvL.addEventListener('pointerleave', () => { if (!drag){ hoverPt = null; hoverFlipL = null; flipHoverTo = null; } });
+
+// ---------- right pane interaction ----------
+let dragNode = null, rDown = null;
+function pickNode(m){
+  const R = thumbsOn() ? thumbR() : 9;
+  let best = null, bd = Math.max(R, 9);
+  for (const n of arr){ const p = rScr(n), d = Math.hypot(p.x-m.x, p.y-m.y); if (d < bd){ bd = d; best = n; } }
+  return best;
+}
+cvR.addEventListener('pointerdown', e => {
+  const m = mpos(e, cvR), n = pickNode(m);
+  rDown = {m, n, moved: false};
+  if (n){ dragNode = n; cvR.setPointerCapture(e.pointerId); }
+});
+cvR.addEventListener('pointermove', e => {
+  const m = mpos(e, cvR);
+  if (rDown && dragNode){
+    if (Math.hypot(m.x - rDown.m.x, m.y - rDown.m.y) > 3) rDown.moved = true;
+    if (rDown.moved){ const w = rWorld(m); dragNode.x = w.x; dragNode.y = w.y; }
+    return;
+  }
+  const n = pickNode(m);
+  hoverKey = n ? n.key : null;
+  cvR.style.cursor = n ? 'pointer' : 'default';
+});
+cvR.addEventListener('pointerup', () => {
+  if (rDown && !rDown.moved){
+    if (rDown.n) selectedKey = selectedKey === rDown.n.key ? null : rDown.n.key;
+    else selectedKey = null;
+  }
+  rDown = null; dragNode = null;
+});
+cvR.addEventListener('pointercancel', () => { rDown = null; dragNode = null; });
+cvR.addEventListener('pointerleave', () => { if (!dragNode) hoverKey = null; });
+
+// ---------- buttons and keys ----------
+function toggleLines(){ linesMode = !linesMode; updateUI(); }
+function toggleThumbs(){ thumbMode = thumbsOn() ? 'off' : 'on'; updateUI(); }
+function fullscreen(){
+  try {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else { const r = document.documentElement.requestFullscreen(); if (r && r.catch) r.catch(() => toast('Fullscreen is blocked here')); }
+  } catch(e){ toast('Fullscreen is blocked here'); }
+}
+$('linesBtn').addEventListener('click', toggleLines);
+$('thumbBtn').addEventListener('click', toggleThumbs);
+$('layoutBtn').addEventListener('click', () => { if (arr.length) spectral(); });
+$('undoBtn').addEventListener('click', undo);
+$('clearBtn').addEventListener('click', () => { if (!pts.length) return; pushUndo(); pts = []; selectedKey = null; rebuild(); });
+$('fsBtn').addEventListener('click', fullscreen);
+$('preset').addEventListener('change', e => { preset(e.target.value); e.target.value = ''; e.target.blur(); });
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && k === 'z'){ e.preventDefault(); undo(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (k === 'l') toggleLines();
+  else if (k === 't') toggleThumbs();
+  else if (k === 'f') fullscreen();
+  else if (k === 'r'){ if (arr.length) spectral(); }
+  else if (k === 'escape'){ selectedKey = null; }
+  else if ((k === 'delete' || k === 'backspace') && hoverPt){ e.preventDefault(); deletePoint(hoverPt); }
+});
+
+// ---------- go ----------
+if (!load() || !pts.length) { pts = []; preset('hex'); undoStack.length = 0; }
+fit(cvL); fit(cvR);
+rebuild();
+function frame(){
+  try {
+    step();
+    updateCam();
+    if (cvL.clientWidth > 0 && cvL.clientHeight > 0) drawL();
+    if (cvR.clientWidth > 0 && cvR.clientHeight > 0) drawR(performance.now());
+  } catch(e){ console.error(e); }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+window.__flip = {get pts(){return pts}, get arr(){return arr}, get links(){return links}, rebuild, enumerate, PH};
+}
+</script>
+</body>
+</html>
